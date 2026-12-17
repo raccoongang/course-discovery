@@ -533,8 +533,9 @@ class EcommerceApiDataLoader(AbstractDataLoader):
                           Q(course_runs__type=empty_course_run_type, course_runs__seats__isnull=False))
         for course in Course.everything.filter(has_empty_type, partner=self.partner).distinct().iterator():
             if not calculate_course_type(course, commit=True):
-                logger.warning('Calculating course type failure occurred for [%s].', course)
-                self.processing_failure_occurred = True
+                # A course whose runs match no CourseType (e.g. seated and seatless runs mixed) is not
+                # a load error: skip it and leave it 'empty' instead of aborting the whole ingest.
+                logger.warning('Calculating course type failure occurred for [%s]; skipping.', course)
 
         if (self.course_run_count != course_runs['count'] or
                 self.entitlement_count != entitlements['count'] or

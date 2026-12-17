@@ -1129,8 +1129,8 @@ class EcommerceApiDataLoaderTests(DataLoaderTestMixin, TestCase):
         audit_run.course.type = CourseType.objects.get(slug=CourseType.PROFESSIONAL)
         audit_run.course.save()
 
-        with pytest.raises(CommandError):
-            self.loader.ingest()
+        # A course that cannot be typed is skipped, it does not abort the ingest
+        self.loader.ingest()
 
         # Audit will have failed to match and nothing should have changed
         audit_run = CourseRun.objects.get(key='audit/course/run')
@@ -1153,6 +1153,28 @@ class EcommerceApiDataLoaderTests(DataLoaderTestMixin, TestCase):
         audit_run = CourseRun.objects.get(key='audit/course/run')
         assert audit_run.type.slug == CourseType.AUDIT
         assert audit_run.course.type.slug == CourseType.AUDIT
+
+    @responses.activate
+    def test_mixed_seated_and_seatless_runs_do_not_abort_ingest(self):
+        """
+        Verify a course with one seated and one seatless run is skipped, not fatal.
+
+        No CourseType matches that run set, so the course stays empty. Before, this
+        raised CommandError and stopped the whole refresh (HARROW_6-5487).
+        """
+        self.mock_courses_api()
+        self.mock_products_api()
+        empty_type = CourseType.objects.get(slug=CourseType.EMPTY)
+        empty_run_type = CourseRunType.objects.get(slug=CourseRunType.EMPTY)
+        course = CourseFactory(partner=self.partner, type=empty_type)
+        seated_run = CourseRunFactory(course=course, type=empty_run_type)
+        CourseRunFactory(course=course, type=empty_run_type)
+        SeatFactory(course_run=seated_run, type=SeatTypeFactory.honor())
+
+        self.loader.ingest()
+
+        course.refresh_from_db()
+        assert course.type.slug == CourseType.EMPTY
 
 
 @ddt.ddt
